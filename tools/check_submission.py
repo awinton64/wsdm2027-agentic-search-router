@@ -4,7 +4,9 @@
 Standard library only. Checks:
   1. Exactly five top-level items; docker/ holds exactly the two allowed files; no data/,
      resources/, results/, .git, caches or a wrapping submission/ folder.
-  2. Every organizer file matches tools/starter-kit.lock byte for byte.
+  2. Every organizer file matches tools/starter-kit.lock byte for byte, except that
+     docker/Dockerfile.algorithm must carry exactly the one edit in tools/dockerfile_edit.py
+     and match the lock once that edit is reverted.
   3. Every other file under algorithms/ is one of this repository's method files and is
      byte-identical to the repository copy (with --repo).
   4. README.md states the image tag, the method path and the exact build command.
@@ -12,7 +14,7 @@ Standard library only. Checks:
      volumes, the template user and command, and an /app/algorithms tree identical to the zip.
   6. No credential-shaped strings or local home paths in the source files.
 
-Usage: tools/check_submission.py build/submission.zip --tag winton-labs-router:r1 [--repo .]
+Usage: tools/check_submission.py build/submission.zip --tag winton-labs-router:r2 [--repo .]
 """
 import argparse
 import hashlib
@@ -23,6 +25,9 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dockerfile_edit  # noqa: E402
 
 TOP = {'algorithm-image.tar', 'algorithms', 'docker', '.dockerignore', 'README.md'}
 DOCKER_FILES = {'docker/Dockerfile.algorithm', 'docker/requirements.algorithm.txt'}
@@ -66,6 +71,16 @@ def main():
         for path, digest in lock.items():
             if path not in files:
                 errors.append(f'missing organizer file {path}')
+            elif path == 'docker/Dockerfile.algorithm':
+                try:
+                    pristine = dockerfile_edit.revert(archive.read(path).decode('utf-8')).encode('utf-8')
+                except ValueError as error:
+                    errors.append(f'{path}: {error}')
+                else:
+                    if sha(pristine) != digest:
+                        errors.append(f'{path} differs from the template beyond the documented edit')
+                    else:
+                        notes.append(f'{path}: template plus the one documented edit')
             elif sha(archive.read(path)) != digest:
                 errors.append(f'organizer file modified: {path}')
         ours = sorted(n for n in files if n.startswith('algorithms/') and n not in lock)

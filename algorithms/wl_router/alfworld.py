@@ -355,7 +355,7 @@ class AlfworldRouter(PlanningAlgorithm):
         for i in top:
             if self.window_ids[i] not in ids:
                 ids.append(self.window_ids[i])
-        return votes, tuple(ids[:5])
+        return votes, tuple(ids)  # every trajectory behind the vote, not a sample
 
     def suggestion(self, room, available):
         avail = set(norm_action(a) for a in available)
@@ -469,12 +469,15 @@ class AlfworldRouter(PlanningAlgorithm):
                          + suggestion + ('"' if exact else ''))
         # The public trajectories skip some steps, so the step-level vote is shown only as
         # corroboration of the tracked suggestion, never as a competing instruction.
+        vote_shown = False
         if suggestion and votes:
             agree = votes.get(room.abstract_action(suggestion), 0)
             if agree >= 3:
+                vote_shown = True
                 lines.append(f'{agree} of the {sum(votes.values())} most similar solved states took this kind '
                              f'of step next ("{room.abstract_action(suggestion)}").')
         elif votes:
+            vote_shown = True
             top, count = majority(list(votes.elements()))
             lines.append(f'In the {sum(votes.values())} most similar solved states, the next step was '
                          f'"{top}" ({count} times).')
@@ -485,8 +488,10 @@ class AlfworldRouter(PlanningAlgorithm):
             if flags & {'repeat', 'cycle', 'invalid'} and suggestion:
                 extra = f' Do this instead: {suggestion}.'
             lines.append('Alerts:\n- ' + '\n- '.join(alarms) + extra)
+        # retrieved_ids: every corpus trajectory behind a displayed plan or vote, and nothing else.
+        used = (skeleton_ids if skeleton else ()) + (window_ids if vote_shown else ())
         ids = []
-        for t in skeleton_ids + window_ids:
+        for t in used:
             if t not in ids:
                 ids.append(t)
         return Guidance('\n'.join(lines), tuple(ids))

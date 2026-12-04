@@ -83,15 +83,17 @@ class HotpotRouter(PlanningAlgorithm):
     def retrieve(self, goal):
         scores = self.index.get_scores(tokenize(goal))
         ranked = sorted(range(len(self.corpus)), key=lambda i: (-scores[i], self.corpus[i]['task_id']))
-        votes = Counter(self.labels[i] for i in ranked[:15] if self.labels[i])
+        voters = [i for i in ranked[:15] if self.labels[i]]
+        votes = Counter(self.labels[i] for i in voters)
         options = comparison_options(goal)
         if options or re.search(r'\b(both|same|older|younger|earlier|later|first|longer|taller|larger|more|fewer)\b',
                                 goal.lower()) and YESNO.match(goal):
             qtype = 'comparison'
+            voters = []  # the vote was not used
         else:
             qtype = votes.most_common(1)[0][0] if votes else 'bridge'
         same = [i for i in ranked if self.labels[i] == qtype][:self.examples]
-        return qtype, options, same
+        return qtype, options, same, voters
 
     def example_text(self, i):
         row = self.corpus[i]
@@ -105,7 +107,7 @@ class HotpotRouter(PlanningAlgorithm):
         if self.cached is None or self.goal != state.goal:
             self.goal = state.goal
             self.cached = self.retrieve(state.goal)
-        qtype, options, same = self.cached
+        qtype, options, same, voters = self.cached
         history = state.history
         kinds = [kind_of_action(h.get('action', '')) for h in history if h.get('valid', True) is not False]
         n_search, n_read = kinds.count('search'), kinds.count('read')
@@ -153,4 +155,9 @@ class HotpotRouter(PlanningAlgorithm):
         if alarms:
             lines.append('Alerts:\n- ' + '\n- '.join(alarms))
         lines.append('Reminder: every reply must be a hotpotqa_step tool call; end with finish[answer].')
-        return Guidance('\n'.join(lines), tuple(self.corpus[i]['task_id'] for i in same))
+        # retrieved_ids: the examples shown plus every corpus row whose label voted on the question type.
+        ids = []
+        for i in same + voters:
+            if self.corpus[i]['task_id'] not in ids:
+                ids.append(self.corpus[i]['task_id'])
+        return Guidance('\n'.join(lines), tuple(ids))
